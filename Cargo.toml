@@ -4,6 +4,7 @@ version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Find the downloads you can delete because you can get them again"
+license = "MIT"
 default-run = "getagain"
 
 [features]

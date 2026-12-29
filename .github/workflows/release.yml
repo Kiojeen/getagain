@@ -42,7 +42,7 @@ jobs:
         run: |
           cargo build --release --locked
           mkdir -p dist/getagain
-          cp target/release/getagain.exe target/release/getagain-ui.exe README.md dist/getagain/
+          cp target/release/getagain.exe target/release/getagain-ui.exe README.md LICENSE dist/getagain/
           cd dist && 7z a ../getagain-windows-x86_64.zip getagain
       - name: Build for macOS, Apple and Intel in one file
         if: runner.os == 'macOS'
@@ -53,14 +53,14 @@ jobs:
           for p in getagain getagain-ui; do
             lipo -create -output dist/getagain/$p target/aarch64-apple-darwin/release/$p target/x86_64-apple-darwin/release/$p
           done
-          cp README.md dist/getagain/
+          cp README.md LICENSE dist/getagain/
           tar -C dist -czf getagain-macos.tar.gz getagain
       - name: Build for Linux
         if: runner.os == 'Linux'
         run: |
           cargo build --release --locked
           mkdir -p dist/getagain
-          cp target/release/getagain target/release/getagain-ui README.md dist/getagain/
+          cp target/release/getagain target/release/getagain-ui README.md LICENSE dist/getagain/
           tar -C dist -czf getagain-linux-x86_64.tar.gz getagain
       - uses: actions/upload-artifact@v7
         with:

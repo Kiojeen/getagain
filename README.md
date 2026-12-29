@@ -100,3 +100,7 @@ Without `--check` nothing is sent. With it, each public address is asked for at 
 ## Made with
 
 The window uses [Slint](https://slint.dev).
+
+## Licence
+
+[MIT](LICENSE). The window uses [Slint](https://slint.dev), which has its own licence.
