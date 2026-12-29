@@ -8,6 +8,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use url::{Host, Url};
+#[cfg(windows)]
+use std::io::Read;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Record {
@@ -20,12 +22,65 @@ pub struct Record {
 }
 pub type Records = HashMap<PathBuf, Record>;
 
-/// Reads every browser found under these folders. Problems are returned as text, so one broken file hides nothing.
-pub fn browsers(home: &Path) -> (Records, Vec<String>) {
+/// The folders that programs keep their data in. Tests name their own.
+pub struct Homes {
+    pub home: PathBuf,
+    /// Used on Windows only: `AppData\Local` and `AppData\Roaming`.
+    pub local: PathBuf,
+    pub roaming: PathBuf,
+}
+impl Homes {
+    pub fn here() -> Option<Homes> {
+        let mut h = Homes::under(&std::env::home_dir()?);
+        // The two folders may have been moved away from the home folder.
+        for (name, folder) in [("LOCALAPPDATA", &mut h.local), ("APPDATA", &mut h.roaming)] {
+            if let Some(p) = std::env::var_os(name).filter(|p| !p.is_empty()) { *folder = p.into() }
+        }
+        Some(h)
+    }
+    pub fn under(home: &Path) -> Homes {
+        Homes { home: home.to_owned(), local: home.join("AppData/Local"), roaming: home.join("AppData/Roaming") }
+    }
+}
+
+/// Where browsers keep their records, and how many folders deep to look there.
+#[cfg(windows)]
+fn places(h: &Homes) -> Vec<(PathBuf, usize)> {
+    // These folders hold far too much to search, so only the shapes that browsers use are followed.
+    let (mut locals, mut roamings) = (vec![h.local.clone()], vec![h.roaming.clone()]);
+    // Browsers from the Microsoft Store have the same two folders inside their own.
+    for app in folders(&h.local.join("Packages")) {
+        locals.push(app.join("LocalCache/Local"));
+        roamings.push(app.join("LocalCache/Roaming"));
+    }
+    let mut out = vec![];
+    for (roots, name) in [(&locals, "User Data"), (&roamings, "Profiles")] {
+        for maker in roots.iter().flat_map(|r| folders(r)) {
+            // `Vivaldi\User Data`, or `Google\Chrome\User Data`.
+            out.push((maker.join(name), 1));
+            out.extend(folders(&maker).into_iter().map(|product| (product.join(name), 1)));
+        }
+    }
+    out.extend(roamings.iter().map(|r| (r.join("Opera Software"), 2)));
+    out
+}
+#[cfg(windows)]
+fn folders(dir: &Path) -> Vec<PathBuf> {
+    fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect()
+}
+#[cfg(target_os = "macos")]
+fn places(h: &Homes) -> Vec<(PathBuf, usize)> { vec![(h.home.join("Library/Application Support"), 3)] }
+#[cfg(not(any(windows, target_os = "macos")))]
+fn places(h: &Homes) -> Vec<(PathBuf, usize)> {
+    [(".config", 4), (".var/app", 6), (".mozilla/firefox", 2), (".zen", 2), (".librewolf", 2), (".local/share", 3)].map(|(p, depth)| (h.home.join(p), depth)).into()
+}
+
+/// Reads every browser found in these homes. Problems are returned as text, so one broken file hides nothing.
+pub fn browsers(homes: &Homes) -> (Records, Vec<String>) {
     let (mut all, mut problems) = (Records::new(), vec![]);
     let mut files = vec![];
-    for (root, depth) in [(".config", 4), (".var/app", 6), (".mozilla/firefox", 2), (".zen", 2), (".librewolf", 2), (".local/share", 3)] {
-        find(&home.join(root), depth, &mut files);
+    for (root, depth) in places(homes) {
+        find(&root, depth, &mut files);
     }
     files.sort();
     files.dedup();
@@ -126,10 +181,29 @@ fn firefox(file: &Path) -> Result<Vec<(PathBuf, Record)>> {
 }
 
 /// The note that some browsers, `wget --xattr` and `curl --xattr` leave on a file. It has no size or time.
-pub fn note(file: &Path) -> Option<Record> {
-    let url = xattr::get(file, "user.xdg.origin.url").ok()??;
-    Some(Record { url: String::from_utf8(url).ok()?, size: None, started: None, ended: None, plain: true })
+pub fn note(file: &Path) -> Option<Record> { Some(Record { url: noted(file)?, size: None, started: None, ended: None, plain: true }) }
+
+/// Windows keeps it in a second stream of the file, next to the mark that the file came from the internet.
+#[cfg(windows)]
+fn noted(file: &Path) -> Option<String> {
+    let mut stream = file.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let mut text = vec![];
+    fs::File::open(stream).ok()?.take(1 << 16).read_to_end(&mut text).ok()?;
+    // Programs that do not want to tell write "about:internet".
+    String::from_utf8_lossy(&text).lines().find_map(|l| l.trim().strip_prefix("HostUrl=")).filter(|u| !u.is_empty() && !u.starts_with("about:")).map(str::to_owned)
 }
+#[cfg(target_os = "macos")]
+fn noted(file: &Path) -> Option<String> {
+    xattr::get(file, "com.apple.metadata:kMDItemWhereFroms").ok().flatten().and_then(|l| where_from(&l)).or_else(|| xdg(file))
+}
+#[cfg(all(unix, not(target_os = "macos")))]
+fn noted(file: &Path) -> Option<String> { xdg(file) }
+#[cfg(unix)]
+fn xdg(file: &Path) -> Option<String> { String::from_utf8(xattr::get(file, "user.xdg.origin.url").ok()??).ok() }
+/// A list of the file's own address and the page it was on.
+#[cfg(any(target_os = "macos", test))]
+fn where_from(list: &[u8]) -> Option<String> { plist::from_bytes::<Vec<String>>(list).ok()?.into_iter().next().filter(|u| !u.is_empty()) }
 
 /// False when the file was changed or replaced after the download, so the source has something else.
 pub fn untouched(r: &Record, size: u64, changed: SystemTime) -> bool {
@@ -180,4 +254,13 @@ pub fn one_time(r: &Record) -> Option<&'static str> {
         TICKETS.contains(&k.as_str()) || ["token", "signature", "credential", "expires", "x-amz-", "x-goog-"].iter().any(|t| k.contains(t))
     });
     ticket.then_some("a link that stops working after a while")
+}
+
+#[cfg(test)]
+#[test]
+fn the_note_on_a_mac_is_a_list_with_the_address_first() {
+    let list = |v: &[&str]| { let mut b = vec![]; plist::to_writer_binary(&mut b, &v).unwrap(); b };
+    assert_eq!(where_from(&list(&["https://x.com/a.dmg", "https://x.com/"])).as_deref(), Some("https://x.com/a.dmg"));
+    assert_eq!(where_from(&list(&[])), None);
+    assert_eq!(where_from(b"not a list"), None);
 }

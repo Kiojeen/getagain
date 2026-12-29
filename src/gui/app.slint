@@ -1,0 +1,808 @@
+import { AboutSlint, ListView, Palette } from "std-widgets.slint";
+
+export { Palette }
+
+export enum Page { start, working, failed, results }
+
+/// A part of the bar, and its name below it.
+export struct Part {
+    name: string,
+    size: string,
+    /// Read out loud, and shown above the files.
+    about: string,
+    safe: bool,
+    /// Which colour, in the order of the kinds.
+    tone: int,
+    /// Of the whole width.
+    from: float,
+    share: float,
+}
+export struct Line {
+    title: string,
+    detail: string,
+    size: string,
+    /// Can be chosen.
+    safe: bool,
+    chosen: bool,
+    /// It was not deleted, and the detail says why.
+    failed: bool,
+}
+
+global Look {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <brush> ground: dark ? #1c1a18 : #faf8f5;
+    out property <brush> raised: dark ? #292622 : #ffffff;
+    out property <brush> text: dark ? #f1eeea : #1f1d1a;
+    out property <brush> quiet: dark ? #b0a9a0 : #645f58;
+    out property <brush> accent: dark ? #4fb8ac : #0f766e;
+    out property <brush> accent-strong: dark ? #6fcbc0 : #0b5f58;
+    out property <brush> on-accent: dark ? #0b2320 : #ffffff;
+    out property <brush> bad: dark ? #f2a08f : #a63a26;
+    out property <brush> rule: dark ? #3a3631 : #e5e0d9;
+    out property <brush> hover: dark ? #ffffff0d : #1f1d1a0a;
+    out property <brush> box: dark ? #8f887f : #857e75;
+    /// Safe kinds are tints of the accent, unsure ones a mid grey, and those to keep a light one.
+    out property <[brush]> tones: dark
+        ? [#4fb8ac, #3a9187, #2c6b64, #7d766d, #7d766d, #45403b, #45403b]
+        : [#0f766e, #46988f, #86bfb7, #9c958b, #9c958b, #d8d2c9, #d8d2c9];
+    out property <length> edge: 28px;
+    out property <length> round: 10px;
+    out property <length> small: 12px;
+}
+
+/// Shows where the keys are. Dark on light and light on dark, so it is seen on every colour.
+component Ring inherits Rectangle {
+    /// How far around the control it goes.
+    in property <length> gap: 3px;
+    Rectangle {
+        x: -root.gap;
+        y: -root.gap;
+        width: root.width + 2 * root.gap;
+        height: root.height + 2 * root.gap;
+        border-width: 2px;
+        border-color: Look.text;
+        border-radius: Look.round + root.gap;
+    }
+}
+
+/// What every control here has in common: it can be clicked, reached with Tab, and pressed with Space or Enter.
+component Pressable {
+    in property <string> label;
+    in property <bool> enabled: true;
+    out property <bool> hover: touch.has-hover && root.enabled;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: keys;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    keys := FocusScope {
+        x: 0;
+        width: 0;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    if keys.has-focus: Ring { }
+    @children
+}
+
+component Action inherits Pressable {
+    in property <bool> primary;
+    min-width: words.preferred-width + 32px;
+    height: 36px;
+    Rectangle {
+        border-radius: Look.round;
+        background: root.primary ? (root.hover ? Look.accent-strong : Look.accent) : (root.hover ? Look.hover : transparent);
+        border-width: root.primary ? 0 : 1px;
+        border-color: Look.box;
+    }
+    words := Text {
+        text: root.label;
+        color: root.primary ? Look.on-accent : Look.text;
+        font-weight: root.primary ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+component Link inherits Pressable {
+    in property <bool> calm;
+    min-width: words.preferred-width;
+    height: 22px;
+    words := Text {
+        text: root.label;
+        color: root.calm ? (root.hover ? Look.text : Look.quiet) : (root.hover ? Look.accent-strong : Look.accent);
+        font-weight: root.calm ? 400 : 600;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+component Tick inherits Rectangle {
+    in property <bool> on;
+    in property <bool> partly;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border-width: on || partly ? 0 : 1.5px;
+    border-color: Look.box;
+    background: on || partly ? Look.accent : transparent;
+    if root.on: Path {
+        width: 10px;
+        height: 8px;
+        stroke: Look.on-accent;
+        stroke-width: 2px;
+        viewbox-width: 10;
+        viewbox-height: 8;
+        MoveTo { x: 1; y: 4; }
+        LineTo { x: 4; y: 7; }
+        LineTo { x: 9; y: 1; }
+    }
+    if root.partly && !root.on: Rectangle {
+        width: 8px;
+        height: 2px;
+        background: Look.on-accent;
+    }
+}
+
+component Check inherits Pressable {
+    in property <bool> on;
+    in property <bool> partly;
+    height: 24px;
+    min-width: words.preferred-width + 30px;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    Tick {
+        x: 0;
+        on: root.on;
+        partly: root.partly;
+    }
+    words := Text {
+        x: 30px;
+        text: root.label;
+        color: Look.text;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+/// The one thing that uses the network, with what it sends.
+component Network inherits HorizontalLayout {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback toggled();
+    spacing: 16px;
+    vertical-stretch: 0;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+        Check {
+            horizontal-stretch: 0;
+            label: "Ask the original addresses";
+            on: root.on;
+            enabled: root.enabled;
+            clicked => { root.toggled(); }
+        }
+    }
+    Text {
+        text: "Asks each public site for up to three 64 KB pieces of its file, without cookies or login.";
+        color: Look.quiet;
+        font-size: Look.small;
+        wrap: word-wrap;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+}
+
+component Bar inherits Rectangle {
+    in property <[Part]> parts;
+    in property <bool> enabled;
+    callback shown(int);
+    height: 14px;
+    for part[i] in root.parts: Rectangle {
+        property <bool> first: i == 0;
+        property <bool> last: i == root.parts.length - 1;
+        x: part.from * root.width;
+        width: part.share * root.width - (self.last ? 0px : 2px);
+        background: Look.tones[part.tone];
+        border-top-left-radius: self.first ? 7px : 0px;
+        border-bottom-left-radius: self.first ? 7px : 0px;
+        border-top-right-radius: self.last ? 7px : 0px;
+        border-bottom-right-radius: self.last ? 7px : 0px;
+        accessible-role: button;
+        accessible-label: part.name + ", " + part.size;
+        accessible-action-default => { root.shown(i); }
+        TouchArea {
+            // Easier to hit than the bar is high.
+            y: -6px;
+            height: parent.height + 12px;
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.shown(i); }
+        }
+    }
+}
+
+component Legend inherits FocusScope {
+    in property <[Part]> parts;
+    in property <int> current;
+    callback shown(int);
+    /// To the files below.
+    callback left();
+    height: 52px;
+    accessible-role: tab-list;
+    accessible-label: "Kinds of files";
+    key-pressed(event) => {
+        if event.text == Key.LeftArrow { root.shown(max(0, root.current - 1)); return accept; }
+        if event.text == Key.RightArrow { root.shown(min(root.parts.length - 1, root.current + 1)); return accept; }
+        if event.text == Key.Home { root.shown(0); return accept; }
+        if event.text == Key.End { root.shown(root.parts.length - 1); return accept; }
+        if event.text == Key.DownArrow { root.left(); return accept; }
+        reject
+    }
+    property <length> each: min(150px, root.width / max(1, root.parts.length));
+    for part[i] in root.parts: Rectangle {
+        x: i * root.each;
+        width: root.each;
+        border-radius: Look.round;
+        background: i == root.current ? Look.raised : touch.has-hover ? Look.hover : transparent;
+        border-width: i == root.current ? 1px : 0px;
+        border-color: Look.rule;
+        accessible-role: tab;
+        accessible-label: part.name + ", " + part.size;
+        accessible-item-selectable: true;
+        accessible-item-selected: i == root.current;
+        accessible-item-index: i;
+        accessible-action-default => { root.shown(i); }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.shown(i); }
+        }
+        Rectangle {
+            x: 10px;
+            y: 12px;
+            width: 9px;
+            height: 9px;
+            border-radius: 3px;
+            background: Look.tones[part.tone];
+        }
+        Text {
+            x: 26px;
+            y: 7px;
+            width: parent.width - 30px;
+            text: part.name;
+            color: Look.text;
+            font-size: 13px;
+            font-weight: i == root.current ? 600 : 400;
+            overflow: elide;
+            accessible-role: none;
+        }
+        Text {
+            x: 26px;
+            y: 27px;
+            width: parent.width - 30px;
+            text: part.size;
+            color: Look.quiet;
+            font-size: Look.small;
+            overflow: elide;
+            accessible-role: none;
+        }
+        if root.has-focus && i == root.current: Ring { gap: 0px; }
+    }
+}
+
+component Row inherits Rectangle {
+    in property <Line> line;
+    /// In a kind where files can be chosen. Otherwise there is no room kept for the boxes.
+    in property <bool> boxes;
+    in property <bool> current;
+    /// Moved to with the keys, so it needs a clearer mark.
+    in property <bool> by-keys;
+    in property <bool> enabled;
+    callback chosen();
+
+    height: 46px;
+    accessible-role: list-item;
+    accessible-label: line.title + ", " + line.size + (line.detail == "" ? "" : ", " + line.detail);
+    accessible-checkable: line.safe;
+    accessible-checked: line.chosen;
+    accessible-action-default => { root.chosen(); }
+
+    Rectangle {
+        x: Look.edge - 10px;
+        width: parent.width - 2 * self.x;
+        border-radius: Look.round;
+        background: touch.has-hover || root.current ? Look.hover : transparent;
+        border-width: root.current && root.by-keys ? 2px : 0px;
+        border-color: Look.text;
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.chosen(); }
+        }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 12px;
+            if root.boxes: Rectangle {
+                width: 18px;
+                if root.line.safe: Tick { on: root.line.chosen; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                horizontal-stretch: 1;
+                Text {
+                    // The mark keeps a name that starts in Arabic in the same order as elsewhere in the system: its ending comes last.
+                    text: "\u{200e}" + root.line.title;
+                    color: Look.text;
+                    horizontal-alignment: left;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+                if root.line.detail != "": Text {
+                    text: root.line.detail;
+                    font-size: Look.small;
+                    color: root.line.failed ? Look.bad : Look.quiet;
+                    horizontal-alignment: left;
+                    overflow: elide;
+                    accessible-role: none;
+                }
+            }
+            Text {
+                text: root.line.size;
+                color: Look.quiet;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+                accessible-role: none;
+            }
+        }
+    }
+}
+
+/// A question or a note over the window. What is below cannot be reached until it is closed.
+component Sheet inherits Rectangle {
+    callback closed();
+    background: #00000073;
+    TouchArea { }
+    FocusScope {
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.closed();
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            width: min(440px, root.width - 40px);
+            height: inner.preferred-height;
+            background: Look.raised;
+            border-radius: Look.round;
+            inner := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                @children
+            }
+        }
+    }
+}
+component Title inherits Text {
+    color: Look.text;
+    font-size: 18px;
+    font-weight: 600;
+    wrap: word-wrap;
+}
+component Quiet inherits Text {
+    color: Look.quiet;
+    wrap: word-wrap;
+}
+
+export component MainWindow inherits Window {
+    title: "getagain";
+    icon: @image-url("../../assets/icon.png");
+    preferred-width: 860px;
+    preferred-height: 660px;
+    min-width: 700px;
+    min-height: 460px;
+    background: Look.ground;
+    default-font-size: 14px;
+
+    in property <Page> page;
+    /// The whole path, and its last part.
+    in property <string> folder;
+    in property <string> folder-name;
+    in property <bool> online;
+    /// The last search asked the addresses.
+    in property <bool> asked;
+    /// The answer, in large letters.
+    in property <string> headline;
+    in property <string> note;
+    /// What the last deletion did.
+    in property <string> news;
+    in property <bool> news-bad;
+    /// Below zero when it is not known yet how much there is to do.
+    in property <float> done: -1;
+    in property <[Part]> parts;
+    /// The part whose files are listed.
+    in property <int> current;
+    in property <bool> about-network;
+    in property <[Line]> lines;
+    in property <bool> all-chosen;
+    in property <bool> part-chosen;
+    in property <bool> any-chosen;
+    in property <string> chosen-text;
+    in property <bool> removing;
+    in property <string> bin: "Recycle Bin";
+    in property <string> version;
+    in property <string> question;
+    in property <string> question-note;
+    in-out property <bool> asking;
+    in-out property <bool> about;
+
+    callback browse();
+    callback scan();
+    callback stop();
+    callback toggle-online();
+    callback show(int);
+    callback choose(int);
+    /// Everything safe that is listed, or nothing of it.
+    callback choose-all();
+    callback choose-none();
+    /// Works out the question, before it is shown.
+    callback ask();
+    callback remove();
+
+    property <bool> sheet: root.asking || root.about;
+    property <bool> free: !root.sheet && !root.removing;
+    property <bool> results: root.page == Page.results;
+
+    /// The list takes the keys, also right after a search.
+    public function focus-list() { keys.focus(); }
+    function close-sheets() {
+        root.asking = false;
+        root.about = false;
+        keys.focus();
+    }
+
+    // The same place on every page: the answer, and the folder it is about.
+    VerticalLayout {
+        if root.page == Page.start: Rectangle { vertical-stretch: 1; }
+        VerticalLayout {
+            padding-left: Look.edge;
+            padding-right: Look.edge;
+            padding-top: 22px;
+            padding-bottom: 18px;
+            spacing: 4px;
+            vertical-stretch: 0;
+            if root.page == Page.start: HorizontalLayout {
+                alignment: start;
+                padding-bottom: 14px;
+                Image {
+                    source: @image-url("../../assets/icon.png");
+                    width: 64px;
+                    height: 64px;
+                }
+            }
+            HorizontalLayout {
+                Text {
+                    text: root.headline;
+                    color: Look.text;
+                    font-size: 34px;
+                    font-weight: 600;
+                    letter-spacing: -0.5px;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                }
+                VerticalLayout {
+                    padding-top: 12px;
+                    if root.page != Page.start: Link {
+                        label: "About";
+                        calm: true;
+                        enabled: root.free;
+                        clicked => { root.about = true; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 16px;
+                height: 22px;
+                Text {
+                    text: "in \u{2068}" + (root.page == Page.start ? root.folder : root.folder-name) + "\u{2069}";
+                    color: Look.quiet;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-label: "in " + root.folder;
+                }
+                if root.page != Page.working: Link {
+                    label: "Change";
+                    enabled: root.free;
+                    clicked => { root.browse(); }
+                }
+                if root.results || root.page == Page.failed: Link {
+                    label: "Scan again";
+                    enabled: root.free;
+                    clicked => { root.scan(); }
+                }
+                if root.page == Page.working: Link {
+                    label: "Stop";
+                    enabled: root.free;
+                    clicked => { root.stop(); }
+                }
+                Text {
+                    text: root.results ? root.note : "";
+                    color: Look.quiet;
+                    vertical-alignment: center;
+                    horizontal-alignment: right;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+            }
+            if root.page == Page.start: VerticalLayout {
+                padding-top: 18px;
+                spacing: 26px;
+                Text {
+                    text: "Finds exact copies, archives that are already unpacked, and files that are still online.";
+                    color: Look.text;
+                    wrap: word-wrap;
+                }
+                Network {
+                    on: root.online;
+                    enabled: root.free;
+                    toggled => { root.toggle-online(); }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 16px;
+                    Action {
+                        label: "Scan";
+                        primary: true;
+                        enabled: root.free;
+                        clicked => { root.scan(); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Link {
+                            label: "About";
+                            calm: true;
+                            enabled: root.free;
+                            clicked => { root.about = true; }
+                        }
+                    }
+                }
+            }
+            if root.page == Page.failed: Text {
+                text: root.note;
+                color: Look.bad;
+                wrap: word-wrap;
+            }
+            if root.results && root.news != "": Text {
+                text: root.news;
+                color: root.news-bad ? Look.bad : Look.accent;
+                wrap: word-wrap;
+            }
+        }
+        if root.page == Page.start || root.page == Page.failed: Rectangle { vertical-stretch: root.page == Page.start ? 2 : 1; }
+
+        // While it searches, the bar fills up. Then it shows what was found.
+        if root.page == Page.working: VerticalLayout {
+            padding-left: Look.edge;
+            padding-right: Look.edge;
+            spacing: 10px;
+            alignment: start;
+            vertical-stretch: 1;
+            track := Rectangle {
+                height: 14px;
+                border-radius: 7px;
+                background: Look.tones[5];
+                clip: true;
+                accessible-role: progress-indicator;
+                accessible-label: root.headline;
+                accessible-value: root.note;
+                Rectangle {
+                    x: root.done < 0 ? (parent.width - self.width) * (0.5 + 0.5 * sin(360deg * (animation-tick() / 3s))) : 0px;
+                    width: root.done < 0 ? 25% * parent.width : max(14px, root.done * parent.width);
+                    border-radius: 7px;
+                    background: Look.accent;
+                }
+            }
+            Quiet { text: root.note; }
+        }
+        if root.results && root.parts.length > 0: VerticalLayout {
+            vertical-stretch: 0;
+            padding-left: Look.edge;
+            padding-right: Look.edge;
+            spacing: 8px;
+            Bar {
+                parts: root.parts;
+                enabled: root.free;
+                shown(i) => { root.show(i); legend.focus(); }
+            }
+            legend := Legend {
+                parts: root.parts;
+                current: root.current;
+                enabled: root.free;
+                shown(i) => { root.show(i); self.focus(); }
+                left => { keys.focus(); }
+            }
+            Quiet {
+                text: root.parts[root.current].about;
+                font-size: 13px;
+            }
+            if root.about-network: HorizontalLayout {
+                spacing: 16px;
+                Network {
+                    horizontal-stretch: 1;
+                    on: root.online;
+                    enabled: root.free;
+                    toggled => { root.toggle-online(); }
+                }
+                if root.online != root.asked: VerticalLayout {
+                    alignment: center;
+                    Link {
+                        label: "Scan again";
+                        enabled: root.free;
+                        clicked => { root.scan(); }
+                    }
+                }
+            }
+            if root.parts[root.current].safe: HorizontalLayout {
+                alignment: start;
+                Check {
+                    label: "Select all";
+                    on: root.all-chosen;
+                    partly: root.part-chosen;
+                    enabled: root.free;
+                    clicked => { root.choose-all(); }
+                }
+            }
+        }
+
+        // Always there, so the keys have a place to come back to.
+        keys := FocusScope {
+            property <int> at: 0;
+            property <bool> by-keys;
+            /// Another list starts at its top.
+            property <int> kind: root.current;
+            changed kind => { self.at = 0; list.ensure-row-visible(0, ScrollBehavior.instant); }
+            vertical-stretch: root.results ? 1 : 0;
+            min-height: root.results ? 80px : 0px;
+            max-height: root.results ? 100000px : 0px;
+            visible: root.results;
+            enabled: root.free && root.results;
+
+            function go(to: int) {
+                self.at = max(0, min(root.lines.length - 1, to));
+                list.ensure-row-visible(self.at, ScrollBehavior.instant);
+            }
+            function page() -> int { return max(1, floor(list.height / 46px) - 1); }
+            key-pressed(event) => {
+                self.by-keys = true;
+                if event.text == Key.UpArrow { self.go(self.at - 1); return accept; }
+                if event.text == Key.DownArrow { self.go(self.at + 1); return accept; }
+                if event.text == Key.PageUp { self.go(self.at - self.page()); return accept; }
+                if event.text == Key.PageDown { self.go(self.at + self.page()); return accept; }
+                if event.text == Key.Home { self.go(0); return accept; }
+                if event.text == Key.End { self.go(root.lines.length - 1); return accept; }
+                if event.text == Key.LeftArrow { root.show(max(0, root.current - 1)); return accept; }
+                if event.text == Key.RightArrow { root.show(min(root.parts.length - 1, root.current + 1)); return accept; }
+                if event.text == Key.Space { root.choose(self.at); return accept; }
+                if event.text == "a" && event.modifiers.control { root.choose-all(); return accept; }
+                if event.text == Key.Delete && root.any-chosen { root.ask(); return accept; }
+                reject
+            }
+
+            list := ListView {
+                y: 6px;
+                height: parent.height - 6px;
+                for line[i] in root.lines: Row {
+                    line: line;
+                    boxes: root.parts[root.current].safe;
+                    enabled: root.free;
+                    current: keys.has-focus && keys.at == i;
+                    by-keys: keys.by-keys;
+                    chosen => {
+                        keys.at = i;
+                        keys.by-keys = false;
+                        keys.focus();
+                        root.choose(i);
+                    }
+                }
+            }
+        }
+
+        if root.results && (root.any-chosen || root.removing): Rectangle {
+            background: Look.raised;
+            height: 64px;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Look.rule;
+            }
+            HorizontalLayout {
+                padding-left: Look.edge;
+                padding-right: Look.edge;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 16px;
+                Text {
+                    text: root.chosen-text;
+                    color: Look.text;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if !root.removing: VerticalLayout {
+                    alignment: center;
+                    Link {
+                        label: "Clear";
+                        calm: true;
+                        enabled: root.free;
+                        clicked => { root.choose-none(); keys.focus(); }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.removing: Action {
+                    label: "Move to " + root.bin;
+                    primary: true;
+                    enabled: root.free;
+                    clicked => { root.ask(); }
+                }
+                if root.removing: Action {
+                    label: "Stop";
+                    clicked => { root.stop(); }
+                }
+            }
+        }
+    }
+
+    if root.asking: Sheet {
+        closed => { root.close-sheets(); }
+        init => { no.focus(); }
+        Title { text: root.question; }
+        Quiet { text: root.question-note; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 12px;
+            padding-top: 8px;
+            no := Action {
+                label: "Cancel";
+                clicked => { root.close-sheets(); }
+            }
+            Action {
+                label: "Move to " + root.bin;
+                primary: true;
+                clicked => {
+                    root.close-sheets();
+                    root.remove();
+                }
+            }
+        }
+    }
+    if root.about: Sheet {
+        closed => { root.close-sheets(); }
+        init => { close.focus(); }
+        Title { text: "getagain " + root.version; }
+        Quiet { text: "Finds the downloads you can delete, because you can get them again."; }
+        AboutSlint { height: 90px; }
+        HorizontalLayout {
+            alignment: end;
+            close := Action {
+                label: "Close";
+                clicked => { root.close-sheets(); }
+            }
+        }
+    }
+}

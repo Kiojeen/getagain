@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A boomerang: throw it away, it comes back. The PNG and ICO are made from this file. -->
+  <defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17877d"/><stop offset="1" stop-color="#0b5a54"/></linearGradient></defs>
+  <rect width="512" height="512" rx="112" fill="url(#tile)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(-24 -36) rotate(-38 256 256) translate(41 44) scale(.84)">
+      <path d="M118 356C160 262 214 166 272 152C330 138 368 226 392 352" stroke="#c9622f" stroke-width="88" transform="translate(-10 13)"/>
+      <path d="M118 356C160 262 214 166 272 152C330 138 368 226 392 352" stroke="#ffb35c" stroke-width="88"/>
+      <path d="M118 356C160 262 214 166 272 152C330 138 368 226 392 352" stroke="#fff3dc" stroke-width="88" stroke-linecap="butt" stroke-dasharray="26 28 12 1000" stroke-dashoffset="-48"/>
+      <path d="M118 356C160 262 214 166 272 152C330 138 368 226 392 352" stroke="#fff3dc" stroke-width="88" stroke-linecap="butt" stroke-dasharray="12 28 26 2000" stroke-dashoffset="-440"/>
+    </g>
+    <path d="M326 66A200 200 0 0 1 446 186" stroke="#8fe0d2" stroke-width="20"/>
+    <path d="M74 338A200 200 0 0 0 128 416" stroke="#8fe0d2" stroke-width="20"/>
+  </g>
+</svg>
