@@ -24,7 +24,7 @@ Cleaners sort a downloads folder by age and size. That does not tell you whether
 
 Only the first three are called safe. Nothing is deleted until you tell it to, and then only files that are safe.
 
-There is a window, `getagain-ui`, and a command line program, `getagain`. Both are made for Windows, macOS and Linux. This version was run on Windows only so far. For the other two it was only compiled.
+There is a window, `getagain-ui`, and a command line program, `getagain`. Both are made for Windows, macOS and Linux. The automatic tests pass on all three. The window was only tried on Windows so far.
 
 ## Install
 
